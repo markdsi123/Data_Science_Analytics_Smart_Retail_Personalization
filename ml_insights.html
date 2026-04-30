@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h2 class="mb-0">Machine Learning Insights</h2>
+    <a href="{{ url_for('ml_overview') }}" class="btn btn-outline-secondary btn-sm">ML model write-up</a>
+</div>
+
+<p class="lead text-muted">
+    Retail transaction data powers CLV estimation, basket intelligence, and churn-style recency signals.
+</p>
+
+<hr class="opacity-25">
+
+<h3>1. Customer Lifetime Value Prediction</h3>
+
+<p>
+    CLV is predicted using a Linear Regression model trained on household spending behavior,
+    including total spend, total units, total baskets, active weeks, and average basket value.
+    Higher predicted CLV indicates households that may generate more long-term revenue.
+</p>
+
+<div class="card p-3 mb-3 shadow-sm">
+    <h5>Model Details</h5>
+    <p><strong>Model Used:</strong> Linear Regression</p>
+    <p><strong>Features:</strong> Total Spend, Total Units, Total Baskets, Active Weeks, Average Basket Value</p>
+    <p><strong>Target:</strong> Estimated Future Customer Lifetime Value</p>
+</div>
+
+<div class="table-responsive mb-4">
+<table class="table table-striped table-bordered">
+    <tr>
+        <th>Household Number</th>
+        <th>Total Spend</th>
+        <th>Total Baskets</th>
+        <th>Average Basket Value</th>
+        <th>Predicted CLV</th>
+    </tr>
+
+    {% for row in top_clv %}
+    <tr>
+        <td>{{ row.hshd_num }}</td>
+        <td>${{ "%.2f"|format(row.total_spend) }}</td>
+        <td>{{ row.total_baskets }}</td>
+        <td>${{ "%.2f"|format(row.avg_basket_value) }}</td>
+        <td>${{ "%.2f"|format(row.predicted_clv) }}</td>
+    </tr>
+    {% endfor %}
+</table>
+</div>
+
+<div class="alert alert-success">
+    Business Recommendation: High-CLV households should be prioritized for loyalty rewards,
+    personalized coupons, and premium product promotions.
+</div>
+
+<hr>
+
+<h3>2. Basket Analysis / Cross-Selling</h3>
+
+<p>
+    Basket analysis identifies product categories that are commonly purchased together.
+    These combinations can support cross-selling, bundle design, and personalized recommendations.
+</p>
+<p class="small text-muted">
+    For large databases, the <strong>pair-frequency</strong> table uses a capped sample of transaction lines
+    (same joins as production data) so the page stays responsive; rankings are representative but not exhaustive.
+    Gradient Boosting uses <strong>SQL-aggregated basket metrics</strong> (one row per basket).
+</p>
+
+<div class="card p-3 mb-3 shadow-sm">
+    <h5>Model / technique details</h5>
+    <p><strong>Association view:</strong> Basket pair frequency (which commodities appear together).</p>
+    <p><strong>ML view (deliverable):</strong> <strong>Gradient Boosting</strong> classifier on basket-level features to explain
+        which structural signals align with <em>above-median basket spend</em> (cross-sell / upsell opportunity baskets).</p>
+    <p class="mb-0"><strong>Retail use:</strong> Pair lists drive bundles; GB importances highlight basket “shape” worth targeting.</p>
+</div>
+
+{% if basket_gb_rows %}
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <h5 class="mb-0">Gradient Boosting — basket feature importance</h5>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-striped table-bordered mb-0">
+                <tr><th>Feature</th><th>Importance (% of model)</th></tr>
+                {% for row in basket_gb_rows %}
+                <tr>
+                    <td>{{ row.feature }}</td>
+                    <td>{{ row.importance_pct }}%</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="table-responsive mb-4">
+<table class="table table-striped table-bordered">
+    <tr>
+        <th>Item 1</th>
+        <th>Item 2</th>
+        <th>Times Bought Together</th>
+    </tr>
+
+    {% for row in basket_results %}
+    <tr>
+        <td>{{ row.item_1 }}</td>
+        <td>{{ row.item_2 }}</td>
+        <td>{{ row.times_bought_together }}</td>
+    </tr>
+    {% endfor %}
+</table>
+</div>
+
+<div class="alert alert-success">
+    Business Recommendation: Frequently paired categories can be placed near each other,
+    promoted together, or recommended during checkout.
+</div>
+
+<hr>
+
+<h3>3. Churn Prediction</h3>
+
+<p>
+    Churn risk is estimated using customer purchase recency. A household is marked as high risk
+    if it has not made a purchase in the last 8 or more weeks of the dataset.
+</p>
+
+<div class="card p-3 mb-3 shadow-sm">
+    <h5>Churn Logic</h5>
+    <p><strong>Metric:</strong> Weeks Since Last Purchase</p>
+    <p><strong>High Risk Rule:</strong> 8 or more weeks without purchase activity</p>
+    <p><strong>Retail Use:</strong> Identify households that may need retention offers.</p>
+</div>
+
+<div class="row mb-4 align-items-stretch">
+    <div class="col-md-4 mb-3 mb-md-0">
+        <div class="card p-3 shadow-sm h-100">
+            <h5 class="text-danger">High risk households</h5>
+            <h3 class="mb-0">{{ high_risk_count }}</h3>
+            <p class="text-muted small mb-0 mt-2">No purchase in 8+ weeks (dataset window).</p>
+        </div>
+    </div>
+
+    <div class="col-md-4 mb-3 mb-md-0">
+        <div class="card p-3 shadow-sm h-100">
+            <h5 class="text-success">Low risk households</h5>
+            <h3 class="mb-0">{{ low_risk_count }}</h3>
+            <p class="text-muted small mb-0 mt-2">More recent purchase activity.</p>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card p-3 shadow-sm h-100">
+            <h5 class="mb-3">Churn mix (graphical)</h5>
+            <div style="max-height: 220px;">
+                <canvas id="churnChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="table-responsive mb-4">
+<table class="table table-striped table-bordered">
+    <tr>
+        <th>Household Number</th>
+        <th>Last Purchase Week</th>
+        <th>Weeks Since Last Purchase</th>
+        <th>Total Spend</th>
+        <th>Total Baskets</th>
+        <th>Churn Risk</th>
+    </tr>
+
+    {% for row in high_risk_customers %}
+    <tr>
+        <td>{{ row.hshd_num }}</td>
+        <td>{{ row.last_purchase_week }}</td>
+        <td>{{ row.weeks_since_last_purchase }}</td>
+        <td>${{ "%.2f"|format(row.total_spend) }}</td>
+        <td>{{ row.total_baskets }}</td>
+        <td>{{ row.churn_risk }}</td>
+    </tr>
+    {% endfor %}
+</table>
+</div>
+
+<div class="alert alert-success">
+    Business Recommendation: High-risk households can be targeted with personalized discounts,
+    loyalty incentives, or reminder campaigns.
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    const hi = {{ high_risk_count|int }};
+    const lo = {{ low_risk_count|int }};
+    const ctx = document.getElementById('churnChart');
+    if (ctx && (hi + lo) > 0) {
+        new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['High risk', 'Low risk'],
+                datasets: [{
+                    data: [hi, lo],
+                    backgroundColor: ['#dc3545', '#198754'],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                plugins: { legend: { position: 'bottom' } },
+                maintainAspectRatio: true
+            }
+        });
+    }
+</script>
+{% endblock %}
